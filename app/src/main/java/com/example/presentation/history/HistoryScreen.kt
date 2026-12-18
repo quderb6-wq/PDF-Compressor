@@ -253,10 +253,11 @@ fun HistoryScreen(
                                 }
                             },
                             onShare = {
-                                val uri = ShareAndOpenHelper.resolveAccessibleUri(
-                                    context,
-                                    item.exportedUriString,
-                                    item.managedFilePath
+                                val uri = ShareAndOpenHelper.prepareShareUri(
+                                    context = context,
+                                    savedUriString = item.exportedUriString,
+                                    managedCopyPath = item.managedFilePath,
+                                    desiredDisplayName = item.compressedFileName
                                 )
                                 if (uri != null) {
                                     ShareAndOpenHelper.sharePdf(context, uri, item.compressedFileName).onFailure {

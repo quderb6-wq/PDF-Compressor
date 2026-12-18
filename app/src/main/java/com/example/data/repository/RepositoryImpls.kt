@@ -3,8 +3,9 @@ package com.example.data.repository
 import android.net.Uri
 import com.example.compression.PdfCompressionEngine
 import com.example.data.local.PreferencesDataStore
+import com.example.database.CompressionHistory
 import com.example.database.CompressionHistoryDao
-import com.example.database.CompressionHistoryEntity
+import com.example.domain.model.AutoSaveSettings
 import com.example.domain.model.CompressionConfig
 import com.example.domain.model.CompressionHistoryItem
 import com.example.domain.model.CompressionPreset
@@ -62,7 +63,6 @@ class PdfCompressionRepositoryImpl(
             storageManager.copyFileToUri(tempFile, destinationUri)
             val verifiedSize = storageManager.verifyUriReadable(destinationUri)
 
-            // Keep an app-managed copy for reliable History Open/Share without broad storage permissions
             managedCopy = storageManager.createManagedHistoryFile(finalFileName)
             tempFile.copyTo(managedCopy, overwrite = true)
 
@@ -96,6 +96,65 @@ class PdfCompressionRepositoryImpl(
             managedCopy?.delete()
             SaveOutcome.Error(
                 PdfError.OutputSaveFailed("Could not save compressed PDF: ${e.message ?: "Write error"}")
+            )
+        }
+    }
+
+    override suspend fun autoSaveToFolder(
+        result: CompressionResult,
+        folderTreeUri: Uri,
+        desiredFileName: String
+    ): SaveOutcome = withContext(Dispatchers.IO) {
+        val tempFile = File(result.tempFilePath)
+        if (!tempFile.exists() || tempFile.length() <= 0L) {
+            return@withContext SaveOutcome.Error(
+                PdfError.OutputSaveFailed("Temporary compressed file is no longer available.")
+            )
+        }
+
+        val normalizedName = FileSizeFormatter.ensurePdfExtension(desiredFileName)
+        var managedCopy: File? = null
+        try {
+            val (savedUri, actualSavedName) = storageManager.writeFileToDocumentTree(
+                source = tempFile,
+                treeUri = folderTreeUri,
+                desiredFileName = normalizedName
+            )
+            val verifiedSize = storageManager.verifyUriReadable(savedUri)
+
+            managedCopy = storageManager.createManagedHistoryFile(actualSavedName)
+            tempFile.copyTo(managedCopy, overwrite = true)
+
+            val historyId = historyRepository.insertRecord(
+                CompressionHistoryItem(
+                    originalFileName = result.originalInfo.displayName,
+                    compressedFileName = actualSavedName,
+                    originalSizeBytes = result.originalInfo.sizeBytes,
+                    compressedSizeBytes = result.compressedSizeBytes,
+                    spaceSavedBytes = result.spaceSavedBytes,
+                    compressionPercentage = result.compressionPercentage,
+                    compressionMode = result.configUsed.preset.title,
+                    pageCount = result.originalInfo.pageCount,
+                    timestampMillis = System.currentTimeMillis(),
+                    managedFilePath = managedCopy.absolutePath,
+                    exportedUriString = savedUri.toString()
+                )
+            )
+
+            SaveOutcome.Success(
+                savedUriString = savedUri.toString(),
+                savedFileName = actualSavedName,
+                verifiedSizeBytes = if (verifiedSize > 1L) verifiedSize else result.compressedSizeBytes,
+                managedCopyPath = managedCopy.absolutePath,
+                historyId = historyId
+            )
+        } catch (e: CancellationException) {
+            managedCopy?.delete()
+            throw e
+        } catch (e: Exception) {
+            managedCopy?.delete()
+            SaveOutcome.Error(
+                PdfError.OutputSaveFailed(e.message ?: "Could not auto-save compressed PDF to folder.")
             )
         }
     }
@@ -142,32 +201,32 @@ class CompressionHistoryRepositoryImpl(
         }
     }
 
-    private fun CompressionHistoryEntity.toDomain() = CompressionHistoryItem(
+    private fun CompressionHistory.toDomain() = CompressionHistoryItem(
         id = id,
         originalFileName = originalFileName,
-        compressedFileName = compressedFileName,
+        compressedFileName = filename,
         originalSizeBytes = originalSizeBytes,
-        compressedSizeBytes = compressedSizeBytes,
+        compressedSizeBytes = fileSize,
         spaceSavedBytes = spaceSavedBytes,
         compressionPercentage = compressionPercentage,
         compressionMode = compressionMode,
         pageCount = pageCount,
-        timestampMillis = timestampMillis,
+        timestampMillis = timestamp,
         managedFilePath = managedFilePath,
         exportedUriString = exportedUriString
     )
 
-    private fun CompressionHistoryItem.toEntity() = CompressionHistoryEntity(
+    private fun CompressionHistoryItem.toEntity() = CompressionHistory(
         id = id,
+        filename = compressedFileName,
         originalFileName = originalFileName,
-        compressedFileName = compressedFileName,
+        fileSize = compressedSizeBytes,
         originalSizeBytes = originalSizeBytes,
-        compressedSizeBytes = compressedSizeBytes,
         spaceSavedBytes = spaceSavedBytes,
         compressionPercentage = compressionPercentage,
         compressionMode = compressionMode,
         pageCount = pageCount,
-        timestampMillis = timestampMillis,
+        timestamp = timestampMillis,
         managedFilePath = managedFilePath,
         exportedUriString = exportedUriString
     )
@@ -178,7 +237,11 @@ class SettingsRepositoryImpl(
 ) : SettingsRepository {
     override val themeMode: Flow<ThemeMode> = dataStore.themeMode
     override val defaultPreset: Flow<CompressionPreset> = dataStore.defaultPreset
+    override val autoSaveSettings: Flow<AutoSaveSettings> = dataStore.autoSaveSettings
 
     override suspend fun setThemeMode(mode: ThemeMode) = dataStore.setThemeMode(mode)
     override suspend fun setDefaultPreset(preset: CompressionPreset) = dataStore.setDefaultPreset(preset)
+    override suspend fun setAutoSaveFolder(treeUriString: String?, folderName: String?, enabled: Boolean) =
+        dataStore.setAutoSaveFolder(treeUriString, folderName, enabled)
+    override suspend fun setAutoSaveEnabled(enabled: Boolean) = dataStore.setAutoSaveEnabled(enabled)
 }

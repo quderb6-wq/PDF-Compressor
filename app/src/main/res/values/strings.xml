@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">PDF Compressor</string>
-    <string name="app_tagline">Precision on-device PDF optimization</string>
+    <string name="app_tagline">Clean, offline PDF toolkit</string>
     <string name="nav_home">Home</string>
     <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
@@ -12,7 +12,7 @@
     <string name="recent_compressed_pdfs">Recent Compressed PDFs</string>
     <string name="view_all_history">View all</string>
     <string name="no_recent_files_title">No compressed PDFs yet</string>
-    <string name="no_recent_files_subtitle">Select any PDF above to shrink embedded images and optimize streams right on your device.</string>
+    <string name="no_recent_files_subtitle">Select a PDF or open any folder tool below to get started offline.</string>
     <string name="settings_title">Settings</string>
     <string name="history_title">Compression History</string>
     <string name="results_title">Compression Results</string>
@@ -24,6 +24,12 @@
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
     <string name="confirm">Confirm</string>
+    <string name="folder_compress">Compress</string>
+    <string name="folder_batch">Batch</string>
+    <string name="folder_merge_split">Merge &amp; Split</string>
+    <string name="folder_images_to_pdf">Images to PDF</string>
+    <string name="folder_viewer">PDF Viewer</string>
+    <string name="folder_auto_save">Auto-Save</string>
     <string name="error_no_pdf_selected">Please select a PDF document first.</string>
     <string name="error_unsupported_format">The selected file is not a valid PDF document.</string>
     <string name="error_password_protected">This PDF is password-protected. Please unlock it before compressing.</string>

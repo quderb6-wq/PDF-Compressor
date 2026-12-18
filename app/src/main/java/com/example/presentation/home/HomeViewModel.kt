@@ -5,15 +5,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.domain.model.AutoSaveSettings
 import com.example.domain.model.CompressionConfig
 import com.example.domain.model.CompressionHistoryItem
 import com.example.domain.model.CompressionLevel
 import com.example.domain.model.CompressionPreset
 import com.example.domain.model.CompressionProgress
+import com.example.domain.model.FileSizeUnit
 import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.ResolutionOption
 import com.example.domain.repository.CompressionOutcome
 import com.example.domain.repository.InspectionOutcome
+import com.example.domain.repository.SaveOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,10 +35,13 @@ data class HomeUiState(
     val selectedPdf: PdfDocumentInfo? = null,
     val isInspecting: Boolean = false,
     val compressionConfig: CompressionConfig = CompressionConfig.forPreset(CompressionPreset.RECOMMENDED),
+    val targetSizeInput: String = "500",
+    val targetSizeUnit: FileSizeUnit = FileSizeUnit.KB,
     val isCompressing: Boolean = false,
     val compressionProgress: CompressionProgress? = null,
     val errorMessage: String? = null,
-    val recentHistory: List<CompressionHistoryItem> = emptyList()
+    val recentHistory: List<CompressionHistoryItem> = emptyList(),
+    val autoSaveSettings: AutoSaveSettings = AutoSaveSettings()
 )
 
 sealed class HomeEvent {
@@ -55,9 +61,13 @@ class HomeViewModel(
 
     val uiState: StateFlow<HomeUiState> = combine(
         _localState,
-        container.historyRepository.observeRecentHistory(limit = 3)
-    ) { state, recent ->
-        state.copy(recentHistory = recent)
+        container.historyRepository.observeRecentHistory(limit = 3),
+        container.settingsRepository.autoSaveSettings
+    ) { state, recent, autoSave ->
+        state.copy(
+            recentHistory = recent,
+            autoSaveSettings = autoSave
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -120,13 +130,48 @@ class HomeViewModel(
 
     fun selectPreset(preset: CompressionPreset) {
         _localState.update { state ->
+            val targetBytes = computeTargetBytes(state.targetSizeInput, state.targetSizeUnit)
             val newConfig = if (preset == CompressionPreset.CUSTOM && state.compressionConfig.preset == CompressionPreset.CUSTOM) {
                 state.compressionConfig
             } else {
-                CompressionConfig.forPreset(preset)
+                CompressionConfig.forPreset(preset, targetBytes)
             }
             state.copy(compressionConfig = newConfig, errorMessage = null)
         }
+    }
+
+    fun updateTargetSizeInput(raw: String) {
+        val filtered = raw.filter { it.isDigit() || it == '.' }.take(7)
+        _localState.update { state ->
+            val targetBytes = computeTargetBytes(filtered, state.targetSizeUnit)
+            state.copy(
+                targetSizeInput = filtered,
+                compressionConfig = state.compressionConfig.copy(
+                    preset = CompressionPreset.TARGET_SIZE,
+                    targetSizeBytes = targetBytes
+                ),
+                errorMessage = null
+            )
+        }
+    }
+
+    fun updateTargetSizeUnit(unit: FileSizeUnit) {
+        _localState.update { state ->
+            val targetBytes = computeTargetBytes(state.targetSizeInput, unit)
+            state.copy(
+                targetSizeUnit = unit,
+                compressionConfig = state.compressionConfig.copy(
+                    preset = CompressionPreset.TARGET_SIZE,
+                    targetSizeBytes = targetBytes
+                ),
+                errorMessage = null
+            )
+        }
+    }
+
+    private fun computeTargetBytes(input: String, unit: FileSizeUnit): Long {
+        val numeric = input.toDoubleOrNull() ?: 0.0
+        return (numeric * unit.multiplierBytes.toDouble()).toLong().coerceAtLeast(10L * 1024L)
     }
 
     fun updateCustomQuality(quality: Int) {
@@ -200,6 +245,19 @@ class HomeViewModel(
             return
         }
 
+        val configToUse = if (currentState.compressionConfig.preset == CompressionPreset.TARGET_SIZE) {
+            val numeric = currentState.targetSizeInput.toDoubleOrNull()
+            if (numeric == null || numeric <= 0.0) {
+                _localState.update { it.copy(errorMessage = "Enter a valid target file size greater than 0.") }
+                return
+            }
+            currentState.compressionConfig.copy(
+                targetSizeBytes = computeTargetBytes(currentState.targetSizeInput, currentState.targetSizeUnit)
+            )
+        } else {
+            currentState.compressionConfig
+        }
+
         activeCompressionJob?.cancel()
         activeCompressionJob = viewModelScope.launch {
             _localState.update {
@@ -214,7 +272,7 @@ class HomeViewModel(
                 when (
                     val outcome = container.compressPdfUseCase(
                         documentInfo = doc,
-                        config = currentState.compressionConfig,
+                        config = configToUse,
                         onProgress = { progress ->
                             _localState.update { state ->
                                 state.copy(compressionProgress = progress)
@@ -223,14 +281,38 @@ class HomeViewModel(
                     )
                 ) {
                     is CompressionOutcome.Success -> {
-                        container.putActiveResult(outcome.result)
+                        var finalResult = outcome.result
+                        val autoSave = container.settingsRepository.autoSaveSettings.first()
+                        if (autoSave.enabled && !autoSave.treeUriString.isNullOrBlank() && finalResult.isSmaller) {
+                            when (
+                                val saveOutcome = container.saveCompressedPdfUseCase.autoSaveToFolder(
+                                    result = finalResult,
+                                    folderTreeUri = Uri.parse(autoSave.treeUriString),
+                                    desiredFileName = finalResult.suggestedOutputName
+                                )
+                            ) {
+                                is SaveOutcome.Success -> {
+                                    finalResult = finalResult.copy(
+                                        savedUriString = saveOutcome.savedUriString,
+                                        savedDisplayName = saveOutcome.savedFileName,
+                                        managedCopyPath = saveOutcome.managedCopyPath,
+                                        historyRecordId = saveOutcome.historyId
+                                    )
+                                }
+                                is SaveOutcome.Error -> {
+                                    _events.emit(HomeEvent.ShowMessage("Auto-save skipped: ${saveOutcome.error.userMessage}"))
+                                }
+                            }
+                        }
+
+                        container.putActiveResult(finalResult)
                         _localState.update {
                             it.copy(
                                 isCompressing = false,
                                 compressionProgress = null
                             )
                         }
-                        _events.emit(HomeEvent.NavigateToResult(outcome.result.id))
+                        _events.emit(HomeEvent.NavigateToResult(finalResult.id))
                     }
                     is CompressionOutcome.Error -> {
                         _localState.update {

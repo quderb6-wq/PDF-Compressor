@@ -1,7 +1,5 @@
 package com.example.domain.model
 
-import kotlinx.serialization.Serializable
-
 enum class ThemeMode(val label: String) {
     SYSTEM("System Default"),
     LIGHT("Light"),
@@ -28,6 +26,11 @@ enum class CompressionPreset(
         subtitle = "Prioritizes original visual fidelity with gentle image optimization while keeping documents sharp for printing.",
         badge = "High Quality"
     ),
+    TARGET_SIZE(
+        title = "Target File Size",
+        subtitle = "Automatically tunes quality and resolution across passes to reach your desired KB or MB limit.",
+        badge = "Exact Limit"
+    ),
     CUSTOM(
         title = "Custom Compression",
         subtitle = "Fine-tune JPEG quality, target image resolution, compression aggressiveness, and color or grayscale optimization.",
@@ -49,6 +52,11 @@ enum class ResolutionOption(val label: String, val maxDimensionPx: Int) {
     ORIGINAL("Original", 0)
 }
 
+enum class FileSizeUnit(val label: String, val multiplierBytes: Long) {
+    KB("KB", 1024L),
+    MB("MB", 1024L * 1024L)
+}
+
 data class CompressionConfig(
     val preset: CompressionPreset = CompressionPreset.RECOMMENDED,
     val imageQuality: Int = 72,
@@ -57,10 +65,11 @@ data class CompressionConfig(
     val optimizeColorImages: Boolean = true,
     val grayscaleImages: Boolean = false,
     val stripMetadata: Boolean = true,
-    val compressStreams: Boolean = true
+    val compressStreams: Boolean = true,
+    val targetSizeBytes: Long? = null
 ) {
     companion object {
-        fun forPreset(preset: CompressionPreset): CompressionConfig = when (preset) {
+        fun forPreset(preset: CompressionPreset, targetBytes: Long? = null): CompressionConfig = when (preset) {
             CompressionPreset.EXTREME -> CompressionConfig(
                 preset = CompressionPreset.EXTREME,
                 imageQuality = 38,
@@ -91,6 +100,17 @@ data class CompressionConfig(
                 stripMetadata = false,
                 compressStreams = true
             )
+            CompressionPreset.TARGET_SIZE -> CompressionConfig(
+                preset = CompressionPreset.TARGET_SIZE,
+                imageQuality = 65,
+                resolutionOption = ResolutionOption.DPI_150,
+                compressionLevel = CompressionLevel.AGGRESSIVE,
+                optimizeColorImages = true,
+                grayscaleImages = false,
+                stripMetadata = true,
+                compressStreams = true,
+                targetSizeBytes = targetBytes ?: (500L * 1024L)
+            )
             CompressionPreset.CUSTOM -> CompressionConfig(
                 preset = CompressionPreset.CUSTOM,
                 imageQuality = 70,
@@ -104,6 +124,12 @@ data class CompressionConfig(
         }
     }
 }
+
+data class AutoSaveSettings(
+    val enabled: Boolean = false,
+    val treeUriString: String? = null,
+    val folderDisplayName: String? = null
+)
 
 data class PdfDocumentInfo(
     val uriString: String,
@@ -120,6 +146,7 @@ enum class CompressionStage(val message: String) {
     PREPARING("Preparing document workspace..."),
     LOADING("Reading PDF structure..."),
     OPTIMIZING_PAGES("Optimizing pages & embedded images..."),
+    TUNING_TARGET("Tuning compression to match target size..."),
     OPTIMIZING_STREAMS("Compressing streams & cleaning metadata..."),
     SAVING("Writing optimized PDF..."),
     VERIFYING("Verifying output integrity...")
@@ -130,7 +157,8 @@ data class CompressionProgress(
     val currentPage: Int = 0,
     val totalPages: Int = 0,
     val imagesOptimized: Int = 0,
-    val progressFraction: Float = 0f
+    val progressFraction: Float = 0f,
+    val statusDetail: String? = null
 )
 
 enum class CompressionStatus {
@@ -143,6 +171,7 @@ enum class CompressionStatus {
 data class CompressionResult(
     val id: String,
     val tempFilePath: String,
+    val originalTempPath: String? = null,
     val originalInfo: PdfDocumentInfo,
     val suggestedOutputName: String,
     val compressedSizeBytes: Long,
@@ -153,6 +182,8 @@ data class CompressionResult(
     val imagesOptimizedCount: Int,
     val durationMs: Long,
     val status: CompressionStatus,
+    val targetBytesRequested: Long? = null,
+    val targetReached: Boolean = true,
     val savedUriString: String? = null,
     val savedDisplayName: String? = null,
     val managedCopyPath: String? = null,
@@ -173,6 +204,31 @@ data class CompressionHistoryItem(
     val managedFilePath: String?,
     val exportedUriString: String?
 )
+
+enum class ImagePdfPageSize(val label: String) {
+    FIT_IMAGE("Fit Image"),
+    A4("A4 Portrait"),
+    LETTER("US Letter")
+}
+
+enum class ImagePdfQuality(val label: String, val jpegQuality: Int, val maxDimPx: Int) {
+    COMPACT("Compact (High Savings)", 58, 1400),
+    BALANCED("Balanced", 78, 1850),
+    HIGH("High Quality", 90, 2400)
+}
+
+data class ToolkitPdfResult(
+    val tempFilePath: String,
+    val suggestedName: String,
+    val sizeBytes: Long,
+    val pageCount: Int
+)
+
+sealed class IncomingShareAction {
+    data class OpenOrCompressSinglePdf(val uriString: String) : IncomingShareAction()
+    data class BatchCompressPdfs(val uriStrings: List<String>) : IncomingShareAction()
+    data class ImagesToPdf(val uriStrings: List<String>) : IncomingShareAction()
+}
 
 sealed class PdfError(val userMessage: String) {
     data object NoPdfSelected : PdfError("Please select a PDF document first.")

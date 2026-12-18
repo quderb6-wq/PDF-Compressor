@@ -1,5 +1,6 @@
 package com.example.presentation.home
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -8,8 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +27,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Lock
@@ -46,7 +46,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,13 +57,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,11 +69,11 @@ import com.example.domain.model.CompressionPreset
 import com.example.presentation.components.AppLogoBadge
 import com.example.presentation.components.CompressionModeCard
 import com.example.presentation.components.CompressionProgressDialog
+import com.example.presentation.components.FolderTileCard
 import com.example.presentation.components.PdfThumbnailPreview
 import com.example.presentation.components.RecentHistoryCard
 import com.example.presentation.theme.LocalSemanticColors
 import com.example.utils.FileSizeFormatter
-import com.example.utils.ShareAndOpenHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,12 +83,16 @@ fun HomeScreen(
     onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenBatch: () -> Unit,
+    onOpenMergeSplit: () -> Unit,
+    onOpenImagesToPdf: () -> Unit,
     onNavigateToResult: (String) -> Unit,
+    onOpenHistoryItem: (uriString: String?, filePath: String?) -> Unit,
+    onShareHistoryItem: (uriString: String?, filePath: String?, name: String) -> Unit,
     onShowSnackbar: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val semantic = LocalSemanticColors.current
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
@@ -182,122 +180,80 @@ fun HomeScreen(
                     .fillMaxSize()
                     .widthIn(max = 680.dp)
                     .testTag("home_lazy_column"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Hero Select PDF Section
+                // Minimalist Quick Select Card
                 item {
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Column {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(148.dp)
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_pdf_hero),
-                                    contentDescription = "PDF compression studio illustration",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(
-                                                    Color(0x660B1120),
-                                                    Color(0xE60B1120)
-                                                )
-                                            )
-                                        )
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(18.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color.White.copy(alpha = 0.14f)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Lock,
-                                                contentDescription = null,
-                                                tint = Color(0xFF93C5FD),
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = "100% On-Device • Offline Processing",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-
-                                    Column {
-                                        Text(
-                                            text = "Shrink PDFs without losing clarity",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = "Browse internal storage, Downloads, Documents, or any provider.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color.White.copy(alpha = 0.85f)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Offline • Private",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
 
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Text(
+                                text = "Shrink PDFs cleanly without losing readability",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+
+                            Button(
+                                onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                                enabled = !uiState.isInspecting && !uiState.isCompressing,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("select_pdf_button"),
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Button(
-                                    onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                                    enabled = !uiState.isInspecting && !uiState.isCompressing,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(54.dp)
-                                        .testTag("select_pdf_button"),
-                                    shape = RoundedCornerShape(14.dp)
-                                ) {
-                                    if (uiState.isInspecting) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text("Inspecting PDF...")
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.UploadFile,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            text = if (uiState.selectedPdf == null) {
-                                                stringResource(R.string.select_pdf)
-                                            } else {
-                                                stringResource(R.string.change_pdf)
-                                            },
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                    }
+                                if (uiState.isInspecting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text("Inspecting PDF...")
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.UploadFile,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = if (uiState.selectedPdf == null) {
+                                            stringResource(R.string.select_pdf)
+                                        } else {
+                                            stringResource(R.string.change_pdf)
+                                        },
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
                                 }
                             }
                         }
@@ -346,7 +302,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Selected PDF Details Card
+                // Selected PDF Workspace (only expands cleanly when a PDF is chosen)
                 item {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = uiState.selectedPdf != null,
@@ -354,167 +310,189 @@ fun HomeScreen(
                         exit = fadeOut() + shrinkVertically()
                     ) {
                         uiState.selectedPdf?.let { pdf ->
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("selected_pdf_card"),
-                                shape = MaterialTheme.shapes.medium,
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surface
-                                ),
-                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("selected_pdf_card"),
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
-                                    PdfThumbnailPreview(thumbnailPath = pdf.thumbnailPath)
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "SELECTED DOCUMENT",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = pdf.displayName,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant
-                                            ) {
-                                                Text(
-                                                    text = FileSizeFormatter.formatBytes(pdf.sizeBytes),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant
-                                            ) {
-                                                Text(
-                                                    text = "${pdf.pageCount} ${if (pdf.pageCount == 1) "page" else "pages"}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-                                        if (pdf.embeddedImageCount > 0) {
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "${pdf.embeddedImageCount} embedded ${if (pdf.embeddedImageCount == 1) "image" else "images"} detected",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "Text/vector PDF (stream & structure optimization)",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = viewModel::clearSelectedPdf,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("clear_pdf_button")
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Close,
-                                            contentDescription = stringResource(R.string.clear_selection)
-                                        )
+                                        PdfThumbnailPreview(thumbnailPath = pdf.thumbnailPath)
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = pdf.displayName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                                ) {
+                                                    Text(
+                                                        text = FileSizeFormatter.formatBytes(pdf.sizeBytes),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                                ) {
+                                                    Text(
+                                                        text = "${pdf.pageCount}p • ${pdf.embeddedImageCount} img",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = viewModel::clearSelectedPdf,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("clear_pdf_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = stringResource(R.string.clear_selection)
+                                            )
+                                        }
                                     }
+                                }
+
+                                // Compression Modes
+                                CompressionPreset.entries.forEach { preset ->
+                                    CompressionModeCard(
+                                        preset = preset,
+                                        selected = uiState.compressionConfig.preset == preset,
+                                        config = uiState.compressionConfig,
+                                        targetSizeInput = uiState.targetSizeInput,
+                                        targetSizeUnit = uiState.targetSizeUnit,
+                                        onSelect = { viewModel.selectPreset(preset) },
+                                        onTargetSizeInputChange = viewModel::updateTargetSizeInput,
+                                        onTargetSizeUnitChange = viewModel::updateTargetSizeUnit,
+                                        onQualityChange = viewModel::updateCustomQuality,
+                                        onResolutionChange = viewModel::updateCustomResolution,
+                                        onLevelChange = viewModel::updateCustomLevel,
+                                        onOptimizeColorChange = viewModel::updateOptimizeColor,
+                                        onGrayscaleChange = viewModel::updateGrayscale
+                                    )
+                                }
+
+                                Button(
+                                    onClick = viewModel::startCompression,
+                                    enabled = !uiState.isInspecting && !uiState.isCompressing,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = semantic.accentCoral,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp)
+                                        .testTag("compress_pdf_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Compress,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(R.string.compress_now),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Compress PDF Section Header
+                // Minimalist Side-by-Side Folder Grid
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = stringResource(R.string.compress_pdf_section),
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                        Text(
-                            text = "Choose an optimization profile tailored to your document.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "Workspace Folders",
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FolderTileCard(
+                                title = stringResource(R.string.folder_compress),
+                                subtitle = "Presets & target KB",
+                                icon = Icons.Outlined.Compress,
+                                accentColor = semantic.accentCoral,
+                                badgeText = if (uiState.selectedPdf != null) "Ready" else null,
+                                onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                                testTag = "folder_compress",
+                                modifier = Modifier.weight(1f)
+                            )
+                            FolderTileCard(
+                                title = stringResource(R.string.folder_batch),
+                                subtitle = "Multiple PDFs",
+                                icon = Icons.Outlined.FolderCopy,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                onClick = onOpenBatch,
+                                testTag = "folder_batch",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FolderTileCard(
+                                title = stringResource(R.string.folder_merge_split),
+                                subtitle = "Combine or extract",
+                                icon = Icons.Outlined.ContentCut,
+                                accentColor = Color(0xFF0284C7),
+                                onClick = onOpenMergeSplit,
+                                testTag = "folder_merge_split",
+                                modifier = Modifier.weight(1f)
+                            )
+                            FolderTileCard(
+                                title = stringResource(R.string.folder_images_to_pdf),
+                                subtitle = "Photos to PDF",
+                                icon = Icons.Outlined.Collections,
+                                accentColor = semantic.success,
+                                onClick = onOpenImagesToPdf,
+                                testTag = "folder_images_to_pdf",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
-                // Compression Preset Cards
-                items(CompressionPreset.entries) { preset ->
-                    CompressionModeCard(
-                        preset = preset,
-                        selected = uiState.compressionConfig.preset == preset,
-                        config = uiState.compressionConfig,
-                        onSelect = { viewModel.selectPreset(preset) },
-                        onQualityChange = viewModel::updateCustomQuality,
-                        onResolutionChange = viewModel::updateCustomResolution,
-                        onLevelChange = viewModel::updateCustomLevel,
-                        onOptimizeColorChange = viewModel::updateOptimizeColor,
-                        onGrayscaleChange = viewModel::updateGrayscale
-                    )
-                }
-
-                // Primary Compress Action CTA
-                item {
-                    Button(
-                        onClick = viewModel::startCompression,
-                        enabled = !uiState.isInspecting && !uiState.isCompressing,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = semantic.accentCoral,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .testTag("compress_pdf_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Compress,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.compress_now),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                // Recent Compressed PDFs Section
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.recent_compressed_pdfs),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        if (uiState.recentHistory.isNotEmpty()) {
+                // Compact Recent Compressed Files
+                if (uiState.recentHistory.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.recent_compressed_pdfs),
+                                style = MaterialTheme.typography.titleMedium
+                            )
                             TextButton(
                                 onClick = onOpenHistory,
                                 modifier = Modifier
@@ -525,96 +503,19 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
 
-                if (uiState.recentHistory.isEmpty()) {
-                    item {
-                        Card(
-                            shape = MaterialTheme.shapes.medium,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.no_recent_files_title),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = stringResource(R.string.no_recent_files_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                OutlinedButton(
-                                    onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.FolderOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Browse PDFs")
-                                }
-                            }
-                        }
-                    }
-                } else {
                     items(uiState.recentHistory, key = { it.id }) { item ->
                         RecentHistoryCard(
                             item = item,
-                            onOpen = {
-                                val uri = ShareAndOpenHelper.resolveAccessibleUri(
-                                    context,
-                                    item.exportedUriString,
-                                    item.managedFilePath
-                                )
-                                if (uri != null) {
-                                    ShareAndOpenHelper.openPdf(context, uri).onFailure {
-                                        onShowSnackbar(it.message ?: "Unable to open PDF.")
-                                    }
-                                } else {
-                                    onShowSnackbar("Compressed file is no longer accessible.")
-                                }
-                            },
+                            onOpen = { onOpenHistoryItem(item.exportedUriString, item.managedFilePath) },
                             onShare = {
-                                val uri = ShareAndOpenHelper.resolveAccessibleUri(
-                                    context,
-                                    item.exportedUriString,
-                                    item.managedFilePath
-                                )
-                                if (uri != null) {
-                                    ShareAndOpenHelper.sharePdf(context, uri, item.compressedFileName).onFailure {
-                                        onShowSnackbar(it.message ?: "Unable to share PDF.")
-                                    }
-                                } else {
-                                    onShowSnackbar("Compressed file is no longer accessible.")
-                                }
+                                onShareHistoryItem(item.exportedUriString, item.managedFilePath, item.compressedFileName)
                             }
                         )
                     }
                 }
 
-                item {
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
+                item { Spacer(modifier = Modifier.height(10.dp)) }
             }
         }
     }

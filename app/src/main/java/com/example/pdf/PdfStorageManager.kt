@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -97,6 +98,44 @@ class PdfStorageManager(private val context: Context) {
             }
         }
         return written
+    }
+
+    suspend fun writeFileToDocumentTree(
+        source: File,
+        treeUri: Uri,
+        desiredFileName: String
+    ): Pair<Uri, String> {
+        val treeDir = DocumentFile.fromTreeUri(context, treeUri)
+            ?: throw IOException("Selected folder is no longer accessible.")
+        if (!treeDir.canWrite()) {
+            throw IOException("Write permission to the selected folder has expired. Please re-select the folder.")
+        }
+
+        val uniqueName = buildUniqueFileNameInTree(treeDir, desiredFileName)
+        val created = treeDir.createFile("application/pdf", uniqueName)
+            ?: throw IOException("Could not create file in the selected folder.")
+        copyFileToUri(source, created.uri)
+        return created.uri to (created.name ?: uniqueName)
+    }
+
+    private fun buildUniqueFileNameInTree(treeDir: DocumentFile, desiredName: String): String {
+        if (treeDir.findFile(desiredName) == null) return desiredName
+        val base = if (desiredName.lowercase().endsWith(".pdf")) {
+            desiredName.dropLast(4)
+        } else {
+            desiredName
+        }
+        var counter = 2
+        while (counter < 999) {
+            val candidate = "${base}_$counter.pdf"
+            if (treeDir.findFile(candidate) == null) return candidate
+            counter++
+        }
+        return "${base}_${System.currentTimeMillis()}.pdf"
+    }
+
+    fun getTreeFolderName(treeUri: Uri): String {
+        return DocumentFile.fromTreeUri(context, treeUri)?.name ?: "Auto-Save Folder"
     }
 
     fun verifyUriReadable(uri: Uri): Long {

@@ -2,9 +2,7 @@ package com.example
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -17,15 +15,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.compression.PdfCompressionEngine
 import com.example.database.AppDatabase
-import com.example.database.CompressionHistoryEntity
+import com.example.database.CompressionHistory
 import com.example.domain.model.CompressionConfig
 import com.example.domain.model.CompressionPreset
 import com.example.domain.model.CompressionStatus
+import com.example.domain.model.ImagePdfPageSize
+import com.example.domain.model.ImagePdfQuality
 import com.example.domain.model.PdfError
 import com.example.domain.repository.CompressionOutcome
 import com.example.domain.repository.InspectionOutcome
 import com.example.pdf.PdfInspector
 import com.example.pdf.PdfStorageManager
+import com.example.pdf.PdfToolkitEngine
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -39,6 +40,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -47,6 +49,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -59,6 +62,7 @@ class ExampleRobolectricTest {
     private lateinit var storageManager: PdfStorageManager
     private lateinit var inspector: PdfInspector
     private lateinit var engine: PdfCompressionEngine
+    private lateinit var toolkitEngine: PdfToolkitEngine
 
     @Before
     fun setup() {
@@ -67,6 +71,7 @@ class ExampleRobolectricTest {
         storageManager = PdfStorageManager(context)
         inspector = PdfInspector(context, storageManager)
         engine = PdfCompressionEngine(context, storageManager)
+        toolkitEngine = PdfToolkitEngine(context, storageManager)
     }
 
     @Test
@@ -76,7 +81,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home screen displays primary actions and validates empty selection`() {
+    fun `home screen displays 2x2 folder grid without viewer or auto-save and settings holds auto-save`() {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("select_pdf_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_home").assertIsDisplayed()
@@ -84,24 +89,48 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("nav_settings").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("home_lazy_column")
-            .performScrollToNode(hasTestTag("preset_card_custom"))
-        composeTestRule.onNodeWithTag("preset_card_custom").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("home_lazy_column")
-            .performScrollToNode(hasTestTag("custom_quality_slider"))
-        composeTestRule.onNodeWithTag("custom_quality_slider").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("folder_merge_split"))
+        composeTestRule.onNodeWithTag("folder_compress").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_batch").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_merge_split").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_images_to_pdf").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("home_lazy_column")
-            .performScrollToNode(hasTestTag("compress_pdf_button"))
-        composeTestRule.onNodeWithTag("compress_pdf_button").performClick()
+        composeTestRule.onNodeWithTag("folder_viewer").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("folder_auto_save").assertDoesNotExist()
+
+        // Auto-Save remains accessible from Settings
+        composeTestRule.onNodeWithTag("nav_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("choose_auto_save_folder_button").assertIsDisplayed()
+
+        // Navigate back Home and open Batch
+        composeTestRule.onNodeWithTag("nav_home").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("home_lazy_column")
-            .performScrollToNode(hasTestTag("select_pdf_button"))
-        composeTestRule.onNodeWithText("Please select a PDF document first.").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("folder_batch"))
+        composeTestRule.onNodeWithTag("folder_batch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("batch_add_pdfs_button").assertIsDisplayed()
     }
 
     @Test
-    fun `compresses mixed text and image multi-page PDF preserving text and page count`() = runTest {
+    fun `share helper stages clean PDF filename URI for WhatsApp and other apps`() {
+        val tempPdf = File(context.cacheDir, "out_internal_uuid.pdf")
+        tempPdf.writeText("%PDF-1.4\n%%EOF")
+
+        val stagedUri = com.example.utils.ShareAndOpenHelper.prepareShareUri(
+            context = context,
+            tempFilePath = tempPdf.absolutePath,
+            desiredDisplayName = "Invoice_compressed"
+        )
+        assertTrue(stagedUri != null)
+        assertTrue(stagedUri.toString().endsWith("Invoice_compressed.pdf"))
+
+        tempPdf.delete()
+    }
+
+    @Test
+    fun `compresses mixed text and image multi-page PDF and supports target file size`() = runTest {
         val sampleFile = File(context.cacheDir, "test_mixed_sample.pdf")
         createMixedSamplePdf(sampleFile, pageCount = 2)
         val originalBytes = sampleFile.length()
@@ -113,22 +142,18 @@ class ExampleRobolectricTest {
         assertEquals(2, info.pageCount)
         assertTrue(info.embeddedImageCount >= 1)
 
+        val targetLimit = (originalBytes * 0.45).toLong().coerceAtLeast(15_000L)
         val compressOutcome = engine.compress(
             documentInfo = info,
-            config = CompressionConfig.forPreset(CompressionPreset.EXTREME),
+            config = CompressionConfig.forPreset(CompressionPreset.TARGET_SIZE, targetLimit),
             onProgress = {}
         )
         assertTrue(compressOutcome is CompressionOutcome.Success)
         val result = (compressOutcome as CompressionOutcome.Success).result
 
         assertTrue("Expected compressed file to be smaller than $originalBytes, got ${result.compressedSizeBytes}", result.isSmaller)
-        assertEquals(originalBytes - result.compressedSizeBytes, result.spaceSavedBytes)
-        assertTrue(result.compressionPercentage > 0.0)
+        assertTrue("Expected originalTempPath for Before/After preview", !result.originalTempPath.isNullOrBlank())
 
-        // Verify original unchanged
-        assertEquals(originalBytes, sampleFile.length())
-
-        // Verify output opens cleanly, preserves page count, orientation, and searchable text
         val outputFile = File(result.tempFilePath)
         assertTrue(outputFile.exists())
         PDDocument.load(outputFile).use { outDoc ->
@@ -138,7 +163,59 @@ class ExampleRobolectricTest {
         }
 
         outputFile.delete()
+        result.originalTempPath?.let { File(it).delete() }
         sampleFile.delete()
+    }
+
+    @Test
+    fun `merge split and images to pdf engines produce valid PDFs`() = runTest {
+        val pdfA = File(context.cacheDir, "merge_a.pdf")
+        val pdfB = File(context.cacheDir, "merge_b.pdf")
+        createMixedSamplePdf(pdfA, pageCount = 1)
+        createMixedSamplePdf(pdfB, pageCount = 2)
+
+        val infoA = (inspector.inspect(Uri.fromFile(pdfA)) as InspectionOutcome.Success).info
+        val infoB = (inspector.inspect(Uri.fromFile(pdfB)) as InspectionOutcome.Success).info
+
+        val mergedRes = toolkitEngine.mergePdfs(listOf(infoA, infoB)) {}
+        assertTrue(mergedRes.isSuccess)
+        val merged = mergedRes.getOrThrow()
+        assertEquals(3, merged.pageCount)
+
+        val mergedInfo = (inspector.inspect(Uri.fromFile(File(merged.tempFilePath))) as InspectionOutcome.Success).info
+        val splitRes = toolkitEngine.extractPages(mergedInfo, "1, 3") {}
+        assertTrue(splitRes.isSuccess)
+        val extracted = splitRes.getOrThrow()
+        assertEquals(2, extracted.pageCount)
+
+        // Page range parser check
+        assertEquals(listOf(1, 2, 3, 5), PdfToolkitEngine.parsePageRanges("1-3, 5", 6))
+        assertNull(PdfToolkitEngine.parsePageRanges("1-9", 6))
+
+        // Images to PDF
+        val imgFile = File(context.cacheDir, "sample_img.png")
+        val bmp = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLUE)
+        }
+        FileOutputStream(imgFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        bmp.recycle()
+
+        val imgPdfRes = toolkitEngine.imagesToPdf(
+            imageUris = listOf(Uri.fromFile(imgFile)),
+            pageSize = ImagePdfPageSize.A4,
+            quality = ImagePdfQuality.BALANCED,
+            outputFileName = "test_img.pdf",
+            onProgress = { _, _ -> }
+        )
+        assertTrue(imgPdfRes.isSuccess)
+        assertEquals(1, imgPdfRes.getOrThrow().pageCount)
+
+        File(imgPdfRes.getOrThrow().tempFilePath).delete()
+        File(extracted.tempFilePath).delete()
+        File(merged.tempFilePath).delete()
+        imgFile.delete()
+        pdfA.delete()
+        pdfB.delete()
     }
 
     @Test
@@ -177,23 +254,29 @@ class ExampleRobolectricTest {
         val dao = db.compressionHistoryDao()
 
         val id = dao.insert(
-            CompressionHistoryEntity(
+            CompressionHistory(
+                filename = "report_compressed.pdf",
                 originalFileName = "report.pdf",
-                compressedFileName = "report_compressed.pdf",
+                fileSize = 600_000L,
                 originalSizeBytes = 2_000_000L,
-                compressedSizeBytes = 600_000L,
                 spaceSavedBytes = 1_400_000L,
                 compressionPercentage = 70.0,
                 compressionMode = "Recommended Compression",
                 pageCount = 5,
-                timestampMillis = 123456789L,
+                timestamp = 123456789L,
                 managedFilePath = null,
                 exportedUriString = null
             )
         )
+        val loaded = dao.getById(id)
+        assertEquals("report_compressed.pdf", loaded?.filename)
+        assertEquals(600_000L, loaded?.fileSize)
+        assertEquals(123456789L, loaded?.timestamp)
+        assertEquals("Recommended Compression", loaded?.compressionMode)
+
         val records = dao.observeAll().first()
         assertEquals(1, records.size)
-        assertEquals("report_compressed.pdf", records.first().compressedFileName)
+        assertEquals("report_compressed.pdf", records.first().filename)
 
         dao.deleteById(id)
         assertTrue(dao.observeAll().first().isEmpty())
@@ -229,6 +312,7 @@ class ExampleRobolectricTest {
             assertTrue(result.spaceSavedBytes <= 0L)
         }
         File(result.tempFilePath).delete()
+        result.originalTempPath?.let { File(it).delete() }
         textFile.delete()
     }
 

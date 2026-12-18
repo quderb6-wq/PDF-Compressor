@@ -10,12 +10,14 @@ import android.graphics.Paint
 import android.net.Uri
 import com.example.domain.model.CompressionConfig
 import com.example.domain.model.CompressionLevel
+import com.example.domain.model.CompressionPreset
 import com.example.domain.model.CompressionProgress
 import com.example.domain.model.CompressionResult
 import com.example.domain.model.CompressionStage
 import com.example.domain.model.CompressionStatus
 import com.example.domain.model.PdfDocumentInfo
 import com.example.domain.model.PdfError
+import com.example.domain.model.ResolutionOption
 import com.example.domain.repository.CompressionOutcome
 import com.example.pdf.PdfStorageManager
 import com.example.utils.FileSizeFormatter
@@ -37,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlin.math.max
@@ -46,6 +49,15 @@ class PdfCompressionEngine(
     private val context: Context,
     private val storageManager: PdfStorageManager
 ) {
+    private class EncryptedPdfException : IOException("Encrypted PDF")
+
+    private data class SinglePassResult(
+        val outputFile: File,
+        val totalPages: Int,
+        val imagesOptimizedCount: Int,
+        val sizeBytes: Long
+    )
+
     suspend fun compress(
         documentInfo: PdfDocumentInfo,
         config: CompressionConfig,
@@ -60,7 +72,6 @@ class PdfCompressionEngine(
         }
 
         val sourceFile = storageManager.createWorkFile("src")
-        val outputFile = storageManager.createWorkFile("out")
 
         try {
             onProgress(
@@ -79,23 +90,226 @@ class PdfCompressionEngine(
                 CompressionProgress(
                     stage = CompressionStage.LOADING,
                     totalPages = documentInfo.pageCount,
-                    progressFraction = 0.12f
+                    progressFraction = 0.10f
                 )
             )
 
-            val totalPages: Int
-            var imagesOptimizedCount = 0
+            val targetBytes = if (config.preset == CompressionPreset.TARGET_SIZE) {
+                config.targetSizeBytes?.coerceAtLeast(1024L)
+            } else {
+                null
+            }
 
+            val finalPass: SinglePassResult
+            val finalConfigUsed: CompressionConfig
+            var targetReached = true
+
+            if (targetBytes == null) {
+                finalConfigUsed = config
+                finalPass = executeSinglePass(
+                    sourceFile = sourceFile,
+                    config = config,
+                    totalPagesHint = documentInfo.pageCount,
+                    onProgress = onProgress
+                )
+            } else {
+                val (pass, chosenConfig, reached) = executeTargetSizePasses(
+                    sourceFile = sourceFile,
+                    originalSizeBytes = actualOriginalSize,
+                    targetBytes = targetBytes,
+                    baseConfig = config,
+                    totalPagesHint = documentInfo.pageCount,
+                    onProgress = onProgress
+                )
+                finalPass = pass
+                finalConfigUsed = chosenConfig
+                targetReached = reached
+            }
+
+            currentCoroutineContext().ensureActive()
+            onProgress(
+                CompressionProgress(
+                    stage = CompressionStage.VERIFYING,
+                    currentPage = finalPass.totalPages,
+                    totalPages = finalPass.totalPages,
+                    imagesOptimized = finalPass.imagesOptimizedCount,
+                    progressFraction = 0.97f
+                )
+            )
+
+            val compressedSize = finalPass.sizeBytes
+            val spaceSaved = actualOriginalSize - compressedSize
+            val percentage = if (actualOriginalSize > 0L) {
+                ((actualOriginalSize - compressedSize).toDouble() / actualOriginalSize.toDouble()) * 100.0
+            } else {
+                0.0
+            }
+            val isSmaller = compressedSize < actualOriginalSize
+
+            CompressionOutcome.Success(
+                CompressionResult(
+                    id = UUID.randomUUID().toString(),
+                    tempFilePath = finalPass.outputFile.absolutePath,
+                    originalTempPath = sourceFile.absolutePath,
+                    originalInfo = documentInfo.copy(
+                        sizeBytes = actualOriginalSize,
+                        pageCount = finalPass.totalPages
+                    ),
+                    suggestedOutputName = FileSizeFormatter.buildDefaultCompressedFileName(documentInfo.displayName),
+                    compressedSizeBytes = compressedSize,
+                    spaceSavedBytes = spaceSaved,
+                    compressionPercentage = percentage,
+                    isSmaller = isSmaller,
+                    configUsed = finalConfigUsed,
+                    imagesOptimizedCount = finalPass.imagesOptimizedCount,
+                    durationMs = System.currentTimeMillis() - startTime,
+                    status = if (isSmaller) CompressionStatus.SUCCESS else CompressionStatus.LARGER_THAN_ORIGINAL,
+                    targetBytesRequested = targetBytes,
+                    targetReached = targetReached
+                )
+            )
+        } catch (e: CancellationException) {
+            sourceFile.delete()
+            throw e
+        } catch (_: EncryptedPdfException) {
+            sourceFile.delete()
+            CompressionOutcome.Error(PdfError.PasswordProtected)
+        } catch (_: InvalidPasswordException) {
+            sourceFile.delete()
+            CompressionOutcome.Error(PdfError.PasswordProtected)
+        } catch (_: IOException) {
+            sourceFile.delete()
+            CompressionOutcome.Error(PdfError.CorruptedOrUnsupported)
+        } catch (_: OutOfMemoryError) {
+            sourceFile.delete()
+            CompressionOutcome.Error(PdfError.TooLargeOrOutOfMemory)
+        } catch (e: Exception) {
+            sourceFile.delete()
+            CompressionOutcome.Error(
+                PdfError.CompressionFailed("Could not safely optimize PDF: ${e.message ?: "Unexpected error"}")
+            )
+        }
+    }
+
+    private suspend fun executeTargetSizePasses(
+        sourceFile: File,
+        originalSizeBytes: Long,
+        targetBytes: Long,
+        baseConfig: CompressionConfig,
+        totalPagesHint: Int,
+        onProgress: (CompressionProgress) -> Unit
+    ): Triple<SinglePassResult, CompressionConfig, Boolean> {
+        val ratio = (targetBytes.toDouble() / originalSizeBytes.coerceAtLeast(1L).toDouble()).coerceIn(0.05, 1.0)
+        val initialQuality = when {
+            ratio < 0.15 -> 30
+            ratio < 0.30 -> 45
+            ratio < 0.55 -> 62
+            else -> 78
+        }
+        val initialRes = when {
+            ratio < 0.18 -> ResolutionOption.DPI_72
+            ratio < 0.40 -> ResolutionOption.DPI_110
+            else -> ResolutionOption.DPI_150
+        }
+
+        val candidates = listOf(
+            baseConfig.copy(
+                imageQuality = initialQuality,
+                resolutionOption = initialRes,
+                compressionLevel = CompressionLevel.AGGRESSIVE
+            ),
+            baseConfig.copy(
+                imageQuality = (initialQuality - 16).coerceAtLeast(22),
+                resolutionOption = ResolutionOption.DPI_72,
+                compressionLevel = CompressionLevel.MAXIMUM
+            ),
+            baseConfig.copy(
+                imageQuality = 15,
+                resolutionOption = ResolutionOption.DPI_72,
+                compressionLevel = CompressionLevel.MAXIMUM,
+                grayscaleImages = false
+            ),
+            baseConfig.copy(
+                imageQuality = 14,
+                resolutionOption = ResolutionOption.DPI_72,
+                compressionLevel = CompressionLevel.MAXIMUM,
+                grayscaleImages = true
+            )
+        )
+
+        var bestUnderTarget: Pair<SinglePassResult, CompressionConfig>? = null
+        var smallestOverall: Pair<SinglePassResult, CompressionConfig>? = null
+
+        for ((index, candidateConfig) in candidates.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            onProgress(
+                CompressionProgress(
+                    stage = CompressionStage.TUNING_TARGET,
+                    totalPages = totalPagesHint,
+                    progressFraction = 0.15f + (index * 0.2f),
+                    statusDetail = "Pass ${index + 1} of ${candidates.size} • Target ${FileSizeFormatter.formatBytes(targetBytes)}"
+                )
+            )
+
+            val passResult = executeSinglePass(
+                sourceFile = sourceFile,
+                config = candidateConfig,
+                totalPagesHint = totalPagesHint,
+                onProgress = { inner ->
+                    val baseFrac = 0.15f + (index * 0.2f)
+                    onProgress(
+                        inner.copy(
+                            stage = CompressionStage.TUNING_TARGET,
+                            progressFraction = (baseFrac + inner.progressFraction * 0.18f).coerceAtMost(0.95f),
+                            statusDetail = "Pass ${index + 1}: ${FileSizeFormatter.formatBytes(targetBytes)} limit"
+                        )
+                    )
+                }
+            )
+
+            if (smallestOverall == null || passResult.sizeBytes < smallestOverall.first.sizeBytes) {
+                smallestOverall?.first?.outputFile?.takeIf { it != bestUnderTarget?.first?.outputFile }?.delete()
+                smallestOverall = passResult to candidateConfig
+            } else if (passResult.outputFile != bestUnderTarget?.first?.outputFile) {
+                passResult.outputFile.delete()
+            }
+
+            if (passResult.sizeBytes <= targetBytes) {
+                if (bestUnderTarget == null || passResult.sizeBytes > bestUnderTarget.first.sizeBytes) {
+                    bestUnderTarget?.first?.outputFile?.takeIf { it != smallestOverall.first.outputFile }?.delete()
+                    bestUnderTarget = passResult to candidateConfig
+                }
+                // Reached target on first pass with clean quality; no need for harsher passes
+                break
+            }
+        }
+
+        val chosen = bestUnderTarget ?: smallestOverall!!
+        if (bestUnderTarget != null && smallestOverall != null && smallestOverall.first.outputFile != bestUnderTarget.first.outputFile) {
+            smallestOverall.first.outputFile.delete()
+        }
+        return Triple(chosen.first, chosen.second, chosen.first.sizeBytes <= targetBytes)
+    }
+
+    private suspend fun executeSinglePass(
+        sourceFile: File,
+        config: CompressionConfig,
+        totalPagesHint: Int,
+        onProgress: (CompressionProgress) -> Unit
+    ): SinglePassResult {
+        val outputFile = storageManager.createWorkFile("out")
+        val totalPages: Int
+        var imagesOptimizedCount = 0
+
+        try {
             PDDocument.load(sourceFile, MemoryUsageSetting.setupTempFileOnly()).use { document ->
                 if (document.isEncrypted) {
-                    outputFile.delete()
-                    return@withContext CompressionOutcome.Error(PdfError.PasswordProtected)
+                    throw EncryptedPdfException()
                 }
 
                 totalPages = document.numberOfPages
                 if (totalPages <= 0) {
-                    outputFile.delete()
-                    return@withContext CompressionOutcome.Error(PdfError.CorruptedOrUnsupported)
+                    throw IOException("Empty PDF")
                 }
 
                 val processedImages = HashMap<COSBase, PDImageXObject?>()
@@ -162,82 +376,26 @@ class PdfCompressionEngine(
                 document.save(outputFile)
             }
 
-            currentCoroutineContext().ensureActive()
-            onProgress(
-                CompressionProgress(
-                    stage = CompressionStage.VERIFYING,
-                    currentPage = totalPages,
-                    totalPages = totalPages,
-                    imagesOptimized = imagesOptimizedCount,
-                    progressFraction = 0.97f
-                )
-            )
-
             if (!outputFile.exists() || outputFile.length() <= 0L) {
-                outputFile.delete()
-                return@withContext CompressionOutcome.Error(
-                    PdfError.CompressionFailed("Compressed output file could not be generated.")
-                )
+                throw IOException("Compressed output file could not be generated.")
             }
 
-            // Integrity check: verify output PDF reopens cleanly with intact page count
             val verifiedPageCount = PDDocument.load(outputFile, MemoryUsageSetting.setupTempFileOnly()).use { verified ->
                 verified.numberOfPages
             }
             if (verifiedPageCount != totalPages) {
-                outputFile.delete()
-                return@withContext CompressionOutcome.Error(
-                    PdfError.CompressionFailed("Output integrity verification failed (page count mismatch).")
-                )
+                throw IOException("Output integrity verification failed (page count mismatch).")
             }
 
-            val compressedSize = outputFile.length()
-            val spaceSaved = actualOriginalSize - compressedSize
-            val percentage = if (actualOriginalSize > 0L) {
-                ((actualOriginalSize - compressedSize).toDouble() / actualOriginalSize.toDouble()) * 100.0
-            } else {
-                0.0
-            }
-            val isSmaller = compressedSize < actualOriginalSize
-
-            CompressionOutcome.Success(
-                CompressionResult(
-                    id = UUID.randomUUID().toString(),
-                    tempFilePath = outputFile.absolutePath,
-                    originalInfo = documentInfo.copy(
-                        sizeBytes = actualOriginalSize,
-                        pageCount = totalPages
-                    ),
-                    suggestedOutputName = FileSizeFormatter.buildDefaultCompressedFileName(documentInfo.displayName),
-                    compressedSizeBytes = compressedSize,
-                    spaceSavedBytes = spaceSaved,
-                    compressionPercentage = percentage,
-                    isSmaller = isSmaller,
-                    configUsed = config,
-                    imagesOptimizedCount = imagesOptimizedCount,
-                    durationMs = System.currentTimeMillis() - startTime,
-                    status = if (isSmaller) CompressionStatus.SUCCESS else CompressionStatus.LARGER_THAN_ORIGINAL
-                )
+            return SinglePassResult(
+                outputFile = outputFile,
+                totalPages = totalPages,
+                imagesOptimizedCount = imagesOptimizedCount,
+                sizeBytes = outputFile.length()
             )
-        } catch (e: CancellationException) {
+        } catch (t: Throwable) {
             outputFile.delete()
-            throw e
-        } catch (_: InvalidPasswordException) {
-            outputFile.delete()
-            CompressionOutcome.Error(PdfError.PasswordProtected)
-        } catch (_: IOException) {
-            outputFile.delete()
-            CompressionOutcome.Error(PdfError.CorruptedOrUnsupported)
-        } catch (_: OutOfMemoryError) {
-            outputFile.delete()
-            CompressionOutcome.Error(PdfError.TooLargeOrOutOfMemory)
-        } catch (e: Exception) {
-            outputFile.delete()
-            CompressionOutcome.Error(
-                PdfError.CompressionFailed("Could not safely optimize PDF: ${e.message ?: "Unexpected error"}")
-            )
-        } finally {
-            sourceFile.delete()
+            throw t
         }
     }
 
@@ -299,12 +457,10 @@ class PdfCompressionEngine(
         val origHeight = image.height
         if (origWidth <= 0 || origHeight <= 0) return null
 
-        // Preserve tiny UI icons/sprites unless grayscale conversion is requested
         if (!config.grayscaleImages && (origWidth < 48 && origHeight < 48 || origStreamBytes < 3_072L)) {
             return null
         }
 
-        // Guard against extreme multi-megapixel bitmap allocations on mobile heap
         if (origWidth.toLong() * origHeight.toLong() > 45_000_000L) {
             return null
         }
@@ -336,7 +492,6 @@ class PdfCompressionEngine(
             }
 
             if (hasSoftMask && config.compressionLevel != CompressionLevel.MAXIMUM) {
-                // Preserve alpha channel safely for logos/signatures/transparent graphics
                 finalBitmap = if (config.grayscaleImages) {
                     toGrayscaleBitmap(workingBitmap, preserveAlpha = true)
                 } else {
@@ -349,7 +504,6 @@ class PdfCompressionEngine(
                     null
                 }
             } else {
-                // Composite onto white so any transparent edges never turn black in JPEG
                 finalBitmap = prepareForJpeg(workingBitmap, config.grayscaleImages)
                 val quality = when (config.compressionLevel) {
                     CompressionLevel.BALANCED -> config.imageQuality
@@ -432,7 +586,6 @@ class PdfCompressionEngine(
                     }
                 }
             } catch (_: Throwable) {
-                // Leave stream untouched if re-encoding fails for any edge-case stream
             }
         }
     }

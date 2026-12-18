@@ -1,6 +1,7 @@
 package com.example.domain.repository
 
 import android.net.Uri
+import com.example.domain.model.AutoSaveSettings
 import com.example.domain.model.CompressionConfig
 import com.example.domain.model.CompressionHistoryItem
 import com.example.domain.model.CompressionPreset
@@ -47,6 +48,12 @@ interface PdfCompressionRepository {
         desiredFileName: String
     ): SaveOutcome
 
+    suspend fun autoSaveToFolder(
+        result: CompressionResult,
+        folderTreeUri: Uri,
+        desiredFileName: String
+    ): SaveOutcome
+
     suspend fun cleanupTempFile(path: String?)
     suspend fun clearWorkCache(): Long
     fun getCacheSizeBytes(): Long
@@ -63,6 +70,9 @@ interface CompressionHistoryRepository {
 interface SettingsRepository {
     val themeMode: Flow<ThemeMode>
     val defaultPreset: Flow<CompressionPreset>
+    val autoSaveSettings: Flow<AutoSaveSettings>
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setDefaultPreset(preset: CompressionPreset)
+    suspend fun setAutoSaveFolder(treeUriString: String?, folderName: String?, enabled: Boolean)
+    suspend fun setAutoSaveEnabled(enabled: Boolean)
 }

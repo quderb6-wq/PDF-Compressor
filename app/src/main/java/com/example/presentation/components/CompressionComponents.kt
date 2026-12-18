@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
@@ -52,6 +55,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -62,12 +69,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -76,6 +90,7 @@ import com.example.domain.model.CompressionHistoryItem
 import com.example.domain.model.CompressionLevel
 import com.example.domain.model.CompressionPreset
 import com.example.domain.model.CompressionProgress
+import com.example.domain.model.FileSizeUnit
 import com.example.domain.model.ResolutionOption
 import com.example.presentation.theme.LocalSemanticColors
 import com.example.utils.FileSizeFormatter
@@ -87,8 +102,8 @@ fun AppLogoBadge(modifier: Modifier = Modifier) {
     val semantic = LocalSemanticColors.current
     Box(
         modifier = modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .size(36.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 Brush.linearGradient(
                     colors = listOf(
@@ -103,8 +118,130 @@ fun AppLogoBadge(modifier: Modifier = Modifier) {
             imageVector = Icons.Rounded.PictureAsPdf,
             contentDescription = "PDF Compressor Logo",
             tint = Color.White,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+/**
+ * Minimalist Folder-Shaped Tile with subtle folder-tab silhouette on top-left.
+ * Designed to sit cleanly side-by-side in 2-column rows without clutter.
+ */
+@Composable
+fun FolderTileCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    badgeText: String? = null,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val tabColor = accentColor.copy(alpha = 0.14f)
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+
+    Box(
+        modifier = modifier
+            .height(126.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val tabWidth = size.width * 0.42f
+            val tabHeight = 14.dp.toPx()
+            val radius = 14.dp.toPx()
+
+            val folderPath = Path().apply {
+                moveTo(0f, radius)
+                quadraticTo(0f, 0f, radius, 0f)
+                lineTo(tabWidth - 10.dp.toPx(), 0f)
+                lineTo(tabWidth + 4.dp.toPx(), tabHeight)
+                lineTo(size.width - radius, tabHeight)
+                quadraticTo(size.width, tabHeight, size.width, tabHeight + radius)
+                lineTo(size.width, size.height - radius)
+                quadraticTo(size.width, size.height, size.width - radius, size.height)
+                lineTo(radius, size.height)
+                quadraticTo(0f, size.height, 0f, size.height - radius)
+                close()
+            }
+
+            // Subtle top tab backing
+            drawRoundRect(
+                color = tabColor,
+                cornerRadius = CornerRadius(radius, radius),
+                size = size.copy(height = tabHeight + 18.dp.toPx())
+            )
+            // Main crisp folder body
+            drawPath(path = folderPath, color = surfaceColor)
+            drawPath(
+                path = folderPath,
+                color = borderColor,
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentColor.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = accentColor.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -122,7 +259,7 @@ fun PdfThumbnailPreview(
 
     Box(
         modifier = modifier
-            .size(width = 64.dp, height = 84.dp)
+            .size(width = 60.dp, height = 80.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(
@@ -144,7 +281,7 @@ fun PdfThumbnailPreview(
                 imageVector = Icons.Outlined.Description,
                 contentDescription = "PDF document icon",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(28.dp)
             )
         }
     }
@@ -156,7 +293,11 @@ fun CompressionModeCard(
     preset: CompressionPreset,
     selected: Boolean,
     config: CompressionConfig,
+    targetSizeInput: String,
+    targetSizeUnit: FileSizeUnit,
     onSelect: () -> Unit,
+    onTargetSizeInputChange: (String) -> Unit,
+    onTargetSizeUnitChange: (FileSizeUnit) -> Unit,
     onQualityChange: (Int) -> Unit,
     onResolutionChange: (ResolutionOption) -> Unit,
     onLevelChange: (CompressionLevel) -> Unit,
@@ -171,7 +312,7 @@ fun CompressionModeCard(
         MaterialTheme.colorScheme.outlineVariant
     }
     val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.20f)
     } else {
         MaterialTheme.colorScheme.surface
     }
@@ -180,6 +321,7 @@ fun CompressionModeCard(
         CompressionPreset.EXTREME -> Icons.Rounded.Bolt
         CompressionPreset.RECOMMENDED -> Icons.Rounded.AutoAwesome
         CompressionPreset.LOW -> Icons.Rounded.Shield
+        CompressionPreset.TARGET_SIZE -> Icons.Rounded.DataUsage
         CompressionPreset.CUSTOM -> Icons.Rounded.Tune
     }
 
@@ -192,16 +334,16 @@ fun CompressionModeCard(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 2.dp else 0.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(
                             if (selected) MaterialTheme.colorScheme.primary
@@ -214,67 +356,52 @@ fun CompressionModeCard(
                         contentDescription = null,
                         tint = if (selected) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = preset.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = preset.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (preset == CompressionPreset.RECOMMENDED) {
-                            semantic.successContainer
-                        } else if (preset == CompressionPreset.EXTREME) {
-                            semantic.accentCoralContainer
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        }
-                    ) {
-                        Text(
-                            text = preset.badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (preset == CompressionPreset.RECOMMENDED) {
-                                semantic.success
-                            } else if (preset == CompressionPreset.EXTREME) {
-                                semantic.accentCoral
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
+                    Text(
+                        text = preset.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (selected) 4 else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 if (selected) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = "Selected mode",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = preset.badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = preset.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Warning banner for Extreme mode
             AnimatedVisibility(
                 visible = selected && preset == CompressionPreset.EXTREME,
                 enter = fadeIn() + expandVertically(),
@@ -283,7 +410,7 @@ fun CompressionModeCard(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
+                        .padding(top = 10.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = semantic.warningContainer
                 ) {
@@ -299,7 +426,7 @@ fun CompressionModeCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Note: Aggressive downsampling reduces embedded image sharpness. Searchable text and vectors remain preserved.",
+                            text = "Aggressive downsampling reduces image sharpness while keeping text searchable.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -307,25 +434,81 @@ fun CompressionModeCard(
                 }
             }
 
-            // Custom configuration panel
+            AnimatedVisibility(
+                visible = selected && preset == CompressionPreset.TARGET_SIZE,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(modifier = Modifier.padding(top = 12.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = targetSizeInput,
+                            onValueChange = onTargetSizeInputChange,
+                            label = { Text("Target size") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("target_size_input")
+                        )
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier.width(124.dp)
+                        ) {
+                            FileSizeUnit.entries.forEachIndexed { idx, unit ->
+                                SegmentedButton(
+                                    selected = targetSizeUnit == unit,
+                                    onClick = { onTargetSizeUnitChange(unit) },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = idx,
+                                        count = FileSizeUnit.entries.size
+                                    ),
+                                    modifier = Modifier.testTag("target_unit_${unit.name.lowercase()}")
+                                ) {
+                                    Text(unit.label, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("200" to FileSizeUnit.KB, "500" to FileSizeUnit.KB, "1" to FileSizeUnit.MB, "2" to FileSizeUnit.MB)
+                            .forEach { (valStr, unit) ->
+                                FilterChip(
+                                    selected = targetSizeInput == valStr && targetSizeUnit == unit,
+                                    onClick = {
+                                        onTargetSizeUnitChange(unit)
+                                        onTargetSizeInputChange(valStr)
+                                    },
+                                    label = { Text("$valStr ${unit.label}") }
+                                )
+                            }
+                    }
+                }
+            }
+
             AnimatedVisibility(
                 visible = selected && preset == CompressionPreset.CUSTOM,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                Column(modifier = Modifier.padding(top = 14.dp)) {
+                Column(modifier = Modifier.padding(top = 12.dp)) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Image Quality",
-                            style = MaterialTheme.typography.titleSmall
-                        )
+                        Text("Image Quality", style = MaterialTheme.typography.titleSmall)
                         Text(
                             text = "${config.imageQuality}%",
                             style = MaterialTheme.typography.labelMedium,
@@ -339,11 +522,8 @@ fun CompressionModeCard(
                         modifier = Modifier.testTag("custom_quality_slider")
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Max Image Resolution",
-                        style = MaterialTheme.typography.titleSmall
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Max Image Resolution", style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -353,42 +533,27 @@ fun CompressionModeCard(
                             FilterChip(
                                 selected = config.resolutionOption == option,
                                 onClick = { onResolutionChange(option) },
-                                label = {
-                                    Text(
-                                        text = option.label,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                },
+                                label = { Text(option.label, style = MaterialTheme.typography.bodySmall) },
                                 modifier = Modifier.testTag("resolution_chip_${option.name.lowercase()}")
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Compression Aggressiveness",
-                        style = MaterialTheme.typography.titleSmall
-                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Compression Aggressiveness", style = MaterialTheme.typography.titleSmall)
                     Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CompressionLevel.entries.forEach { level ->
                             FilterChip(
                                 selected = config.compressionLevel == level,
                                 onClick = { onLevelChange(level) },
-                                label = {
-                                    Text(
-                                        text = level.label,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                },
+                                label = { Text(level.label, style = MaterialTheme.typography.bodySmall) },
                                 modifier = Modifier.testTag("level_chip_${level.name.lowercase()}")
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -397,16 +562,8 @@ fun CompressionModeCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Color Image Optimization",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Recompress full-color photos & scans",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("Color Image Optimization", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Recompress color photos & scans", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = config.optimizeColorImages,
@@ -415,7 +572,6 @@ fun CompressionModeCard(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -424,16 +580,8 @@ fun CompressionModeCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Grayscale Image Optimization",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Convert embedded images to grayscale for extra savings",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("Grayscale Images", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Convert images to grayscale", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = config.grayscaleImages,
@@ -461,7 +609,7 @@ fun CompressionProgressDialog(
                 imageVector = Icons.Outlined.Compress,
                 contentDescription = "Compressing PDF",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(30.dp)
             )
         },
         title = {
@@ -489,7 +637,7 @@ fun CompressionProgressDialog(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = progress.stage.message,
+                    text = progress.statusDetail ?: progress.stage.message,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -544,7 +692,7 @@ fun RecentHistoryCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center
@@ -598,16 +746,18 @@ fun RecentHistoryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${FileSizeFormatter.formatBytes(item.originalSizeBytes)} -> ${FileSizeFormatter.formatBytes(item.compressedSizeBytes)}",
+                        text = "${FileSizeFormatter.formatBytes(item.originalSizeBytes)} → ${FileSizeFormatter.formatBytes(item.compressedSizeBytes)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "${item.compressionMode} • ${FileSizeFormatter.formatDateTime(item.timestampMillis)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -690,15 +840,15 @@ fun SizeComparisonBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(14.dp)
-                .clip(RoundedCornerShape(7.dp))
+                .height(12.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(if (isSmaller) ratio else 1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(if (isSmaller) semantic.success else semantic.warning)
             )
         }

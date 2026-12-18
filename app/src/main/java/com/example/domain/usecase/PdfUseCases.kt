@@ -34,4 +34,10 @@ class SaveCompressedPdfUseCase(
         destinationUri: Uri,
         desiredFileName: String
     ): SaveOutcome = repository.saveCompressedPdf(result, destinationUri, desiredFileName)
+
+    suspend fun autoSaveToFolder(
+        result: CompressionResult,
+        folderTreeUri: Uri,
+        desiredFileName: String
+    ): SaveOutcome = repository.autoSaveToFolder(result, folderTreeUri, desiredFileName)
 }

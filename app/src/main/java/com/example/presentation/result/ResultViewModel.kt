@@ -98,9 +98,10 @@ class ResultViewModel(
     }
 
     fun keepOriginalInstead() {
-        val tempPath = _uiState.value.result?.tempFilePath
+        val res = _uiState.value.result
         viewModelScope.launch {
-            container.pdfCompressionRepository.cleanupTempFile(tempPath)
+            container.pdfCompressionRepository.cleanupTempFile(res?.tempFilePath)
+            container.pdfCompressionRepository.cleanupTempFile(res?.originalTempPath)
             _uiState.update { it.copy(keptOriginal = true) }
             _events.emit(ResultEvent.ShowMessage("Kept original PDF. Larger temporary output discarded."))
             _events.emit(ResultEvent.NavigateBackHome)
@@ -108,9 +109,10 @@ class ResultViewModel(
     }
 
     fun onCompressAgain() {
-        val tempPath = _uiState.value.result?.tempFilePath
+        val res = _uiState.value.result
         viewModelScope.launch {
-            container.pdfCompressionRepository.cleanupTempFile(tempPath)
+            container.pdfCompressionRepository.cleanupTempFile(res?.tempFilePath)
+            container.pdfCompressionRepository.cleanupTempFile(res?.originalTempPath)
             _events.emit(ResultEvent.NavigateBackHome)
         }
     }
